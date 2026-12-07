@@ -1,0 +1,91 @@
+# Off-chain component (MeshJS + contracts-library, beta) — Covr covered call
+# options, gated by the Settings protocol's pause flag
+# Part of covr
+#
+# @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
+# range of @contracts-library/meshjs, whose Settings parts src/settings.ts
+# builds with a Mesh TxBuilder. Since 1.9.2, MeshWallet caches the wallet's
+# UTxOs for 10 s; a submit clears that cache as long as the wallet and the
+# contracts share one provider object (see src/node.ts). Otherwise a
+# transaction built right after another one spends UTxOs that one already
+# spent ("Unknown transaction input"). Re-run the devnet integration test
+# before bumping either package.
+
+# Install dependencies only when needed — node_modules is missing, or
+# package.json changed since the last install. Keeps repeat runs fast and quiet
+# (no npm output at all when deps are already up to date).
+#`--no-fund --no-audit --loglevel=error` trims npm's noise when it does run.
+# Delete node_modules (or `just clean`) to force a fresh install.
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Build the importable library into dist/ (JS + type declarations).
+build: _install
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+# Status: the loaded blueprint, env readiness and the current Settings value.
+dev: _install
+    npm run start
+
+# Launch the Settings instance (pause_protocol = false), owned by your wallet's
+# key, and save it to settings.json. Covr is bound to it. <delay> is the
+# minimum ms between proposing a change and applying it.
+settings-init delay="0": _install
+    npx tsx src/cli.ts settings-init {{delay}}
+
+# Pause the protocol: propose pause_protocol = true, then apply it.
+pause: _install
+    npx tsx src/cli.ts pause
+
+# Unpause the protocol: propose pause_protocol = false, then apply it.
+unpause: _install
+    npx tsx src/cli.ts unpause
+
+# --- Covr options (see ../spec/covr.md) ---
+# Every command submits to the local devnet if one is running (INDEXER_URL in
+# ../.env), else to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way;
+# see .env.example.
+
+# Bind Covr to the Settings instance with a protocol fee (basis points of the
+# premium, default 1%) paid to your wallet's key; saves covr.json.
+covr-init fee_bps="100": _install
+    npx tsx src/cli.ts covr-init {{fee_bps}}
+
+# Show the Covr policy id, script address and fee.
+covr-info: _install
+    npx tsx src/cli.ts covr-info
+
+# Write a covered call. Assets are `lovelace` or a unit (policy id + hex name).
+# e.g. just covr-write lovelace 100000000 lovelace 80000000 5000000 60
+covr-write underlying amount strike strike_amount premium minutes: _install
+    npx tsx src/cli.ts covr-write {{underlying}} {{amount}} {{strike}} {{strike_amount}} {{premium}} {{minutes}}
+
+# List every option at the Covr script address.
+covr-list: _install
+    npx tsx src/cli.ts covr-list
+
+# Buy an open option (pays premium + fee, takes the option token).
+covr-buy token: _install
+    npx tsx src/cli.ts covr-buy {{token}}
+
+# Exercise an option you hold the token of (pays the strike, takes the underlying).
+covr-exercise token: _install
+    npx tsx src/cli.ts covr-exercise {{token}}
+
+# Reclaim your expired option's underlying.
+covr-reclaim token: _install
+    npx tsx src/cli.ts covr-reclaim {{token}}
+
+# Cancel your unsold option.
+covr-cancel token: _install
+    npx tsx src/cli.ts covr-cancel {{token}}
+
+# Mint a test token to your wallet (default 1,000,000 tUSD) to write options on.
+mint-test-token name="tUSD" amount="1000000": _install
+    npx tsx src/cli.ts mint-test-token {{name}} {{amount}}
+
+clean:
+    @rm -rf node_modules dist
